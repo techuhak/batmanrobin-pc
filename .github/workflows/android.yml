@@ -57,6 +57,7 @@ jobs:
         if: always()
         run: |
           for p in launcher picker after; do
+            [ -f start-test/$p.png ] || continue
             echo "::group::$p.png"; echo "PIC $p"; base64 -w 1000 start-test/$p.png; echo "END $p"; echo "::endgroup::"
           done
 

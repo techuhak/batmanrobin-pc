@@ -9,6 +9,8 @@ SDK=$ANDROID_HOME
 IMAGE="system-images;android-34;default;x86_64"
 OUT=${OUT:-start-test}
 mkdir -p "$OUT"
+export ANDROID_AVD_HOME=$HOME/.android/avd   # else the two tools below look in different places
+mkdir -p "$ANDROID_AVD_HOME"
 
 echo "== what is in the app"
 unzip -l "$APK" | grep "lib/"
@@ -20,6 +22,9 @@ echo "== starting a virtual phone"
 yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "$IMAGE" emulator platform-tools > /dev/null
 echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -f -n test -k "$IMAGE" -d pixel_5 > /dev/null
 "$SDK/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$OUT/emulator.txt" 2>&1 &
+EMULATOR=$!
+sleep 5
+kill -0 $EMULATOR 2>/dev/null || { echo "the virtual phone did not start"; cat "$OUT/emulator.txt"; exit 1; }
 adb=$SDK/platform-tools/adb
 timeout 300 "$adb" wait-for-device
 for _ in $(seq 1 100); do [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done
