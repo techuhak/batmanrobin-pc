@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the wide picture Android TV shows for the app -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#1D2433" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#F2C230" android:pathData="M124,54h72a36,36 0,0 1,0 72h-72a36,36 0,0 1,0 -72z" />
+    <path android:fillColor="#1D2433" android:pathData="M118,74h12v10h10v12h-10v10h-12v-10h-10v-12h10z" />
+    <path android:fillColor="#1D2433" android:pathData="M170,96a8,8 0,1 1,16 0a8,8 0,1 1,-16 0z" />
+    <path android:fillColor="#1D2433" android:pathData="M190,84a8,8 0,1 1,16 0a8,8 0,1 1,-16 0z" />
+</vector>

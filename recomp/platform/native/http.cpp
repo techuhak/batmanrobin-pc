@@ -119,6 +119,12 @@ struct Curl {
     std::string why;
 } s_curl;
 
+#ifdef __ANDROID__
+const char *const NO_CURL = "achievements are not in the Android version yet";
+#else
+const char *const NO_CURL = "no libcurl on this system (Debian/Ubuntu: sudo apt install libcurl4)";
+#endif
+
 bool load_curl(void)
 {
     static bool tried, ok;
@@ -126,7 +132,7 @@ bool load_curl(void)
     tried = true;
     for (const char *n : { "libcurl.so.4", "libcurl-gnutls.so.4", "libcurl.so" })
         if ((s_curl.lib = dlopen(n, RTLD_NOW | RTLD_LOCAL))) break;
-    if (!s_curl.lib) { s_curl.why = "no libcurl on this system (Debian/Ubuntu: sudo apt install libcurl4)"; return false; }
+    if (!s_curl.lib) { s_curl.why = NO_CURL; return false; }
     auto sym = [](const char *n) { return dlsym(s_curl.lib, n); };
     s_curl.global_init = (int (*)(long))sym("curl_global_init");
     s_curl.init = (CURL * (*)(void)) sym("curl_easy_init");

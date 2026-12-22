@@ -47,7 +47,19 @@ endif()
 if(WIN32)
     list(APPEND CMAKE_PREFIX_PATH "${RUNNER_ROOT}/external/SDL2/SDL2-2.28.5/cmake")
 endif()
-find_package(SDL2 REQUIRED)
+if(ANDROID)
+    # Android has no installed SDL2: it is built with the game, from the source android/get-sdl.sh fetches
+    # (the app's Java half comes from the same folder, and the two must be the same version)
+    set(BR_SDL_DIR "${CMAKE_SOURCE_DIR}/../android/SDL" CACHE PATH "SDL2's source")
+    if(NOT EXISTS "${BR_SDL_DIR}/CMakeLists.txt")
+        message(FATAL_ERROR "SDL2's source is missing: run android/get-sdl.sh first")
+    endif()
+    set(SDL_TEST OFF CACHE BOOL "" FORCE)
+    set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${BR_SDL_DIR}" "${CMAKE_BINARY_DIR}/SDL")
+else()
+    find_package(SDL2 REQUIRED)
+endif()
 
 include("${RECOMP_ROOT}/cmake/GenesisRecompGenerated.cmake")
 genesisrecomp_runner_sources(GAME_RUNNER_SOURCES TRACE ${GEN_ENABLE_TRACE})
@@ -122,6 +134,7 @@ function(game_code LIB PREFIX)
     endif()
 endfunction()
 
+if(NOT ANDROID)   # the reference runners are for checking the port on a PC, and need the ROM to build
 game_code(batmanrobin_timed_code batmanrobin)
 game_runner(batmanrobin_recomp 4382 SOURCES $<TARGET_OBJECTS:batmanrobin_timed_code>)
 
@@ -129,6 +142,7 @@ game_runner(batmanrobin_recomp 4382 SOURCES $<TARGET_OBJECTS:batmanrobin_timed_c
 # generated code (stepped-gen: the reference every hand-C build is compared with at sync points).
 game_code(batmanrobin_untimed_code batmanrobing ARGS --untimed --prefix batmanrobing)
 game_runner(batmanrobin_stepped_gen 4385 DEFS DK_STEPPED=1 SOURCES $<TARGET_OBJECTS:batmanrobin_untimed_code>)
+endif()
 
 # The hand-C runners: game/c/<ADDR>.c through the bridge `dkit genesis recomp bridge` writes into
 # the build dir (`dkit genesis recomp build` runs it first): stepped = stepped-gen's machine with

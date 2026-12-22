@@ -45,6 +45,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+#ifdef __ANDROID__
+#include <android/sharedmem.h>
+#endif
 
 #include "dk_mem.h"
 
@@ -79,12 +82,18 @@ static void *map_twice(void)
     }
     return nullptr;
 #else
+#ifdef __ANDROID__
+    /* Android has no shm_open; this is its own shared memory (API 26), made at its full size */
+    int fd = ASharedMemory_create("dk-arena", 0x10000);
+    if (fd < 0) return nullptr;
+#else
     char name[64];
     snprintf(name, sizeof name, "/dk-arena-%ld", (long)getpid());
     int fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
     if (fd < 0) return nullptr;
     shm_unlink(name);
     if (ftruncate(fd, 0x10000) != 0) { close(fd); return nullptr; }
+#endif
     void *base = mmap(nullptr, 0x20000, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (base == MAP_FAILED) { close(fd); return nullptr; }
     void *a = mmap(base, 0x10000, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0);

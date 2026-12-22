@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "android_host.h"
 #include "options.h"
 #include "host_sdl.h"
 #include "crash_report.h"
@@ -177,6 +178,10 @@ static void set(const std::string &k, const std::string &v, const char *from)
 
 static std::string exe_dir(const char *argv0)
 {
+#ifdef __ANDROID__
+    (void)argv0;   /* the program is Android's app_process: the app's own folder stands in for its folder */
+    return android_data_dir();
+#else
     char buf[4096] = "";
 #ifdef _WIN32
     DWORD n = GetModuleFileNameA(nullptr, buf, (DWORD)sizeof buf);
@@ -188,6 +193,7 @@ static std::string exe_dir(const char *argv0)
     std::string p = buf;
     size_t s = p.find_last_of("/\\");
     return s == std::string::npos ? std::string(".") : p.substr(0, s);
+#endif
 }
 
 /* settings.ini beside the runner (the kit writes its [input.pN] sections there too): [options] sets
@@ -282,6 +288,9 @@ std::string options_effective_json(void)
    a crash report's replay has the picture the player saw. */
 void options_detect_display(int w, int h, int hz, bool aspect)
 {
+#ifdef __ANDROID__
+    if (h > w) std::swap(w, h);   /* a phone held upright when the app started: the game is always landscape */
+#endif
     static const int common[] = { 60, 75, 90, 100, 120, 144, 165, 180, 200, 240, 280, 360, 480 };
     for (int c : common)
         if (hz + 1 == c) hz = c;

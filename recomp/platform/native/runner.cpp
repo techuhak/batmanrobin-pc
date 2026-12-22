@@ -86,6 +86,7 @@ extern "C" {
 #include "achievements.h"
 #include "launcher.h"
 #include "rewind.h"
+#include "touch.h"
 #include "state.h"
 #include "netplay.h"
 #include "room.h"
@@ -873,6 +874,7 @@ int main(int argc, char **argv)
         else { usage(); return 2; }
     }
     if (const char *t = getenv("BR_PAD_SELFTEST"); t && *t && strcmp(t, "0")) return host_pad_selftest();
+    if (const char *t = getenv("BR_TOUCH_SELFTEST"); t && *t && strcmp(t, "0")) return touch_selftest();   /* touch.cpp */
     if (const char *t = getenv("BR_REWIND_SELFTEST"); t && *t && strcmp(t, "0")) return rewind_selftest();   /* rewind.cpp */
     if (const char *t = getenv("BR_HTTP_SELFTEST"); t && *t) return achievements_http_selftest(t);   /* achievements.cpp */
     /* The front door (the kit's playbook/porting.md): a played run (no --benchmark) closes the console
@@ -887,6 +889,9 @@ int main(int argc, char **argv)
         if (host_detach_lone_console() || (log && *log))
             host_log_to_file(log && *log ? log : (options_exe_dir() + "/batmanrobin.log").c_str());
     }
+#ifdef __ANDROID__
+    launcher = 1;   /* always: it is the only way to the options and the ROM (no command line, no files beside us) */
+#endif
     const char *play_script = getenv("BR_PLAY_SCRIPT");
     const char *no_launcher = getenv("GENESIS_NO_LAUNCHER");
     if (launcher < 0)   /* a double-click: no ROM, no input script, not the kit's harness, not turned off */
@@ -1290,6 +1295,7 @@ static int play(void)
     nm_set_render(1);
     hf_init();
     s_played_run = 1;
+    touch_set_tools(!netplay_enabled());
     if (netplay_enabled()) {   /* online (phase 7 R4): no quick saves, rewind or level skip; the session runs */
         atexit(report_played);
         achievements_init(true);   /* each seat its own sign-in, or none */

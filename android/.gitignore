@@ -1,0 +1,7 @@
+/SDL/
+.gradle/
+.idea/
+build/
+.cxx/
+local.properties
+*.apk

@@ -34,6 +34,7 @@
  * players.
  */
 #include <SDL.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,10 +47,12 @@
 #include <thread>
 
 #include "imgui.h"
+#include "imgui_internal.h"   /* drag_scroll: the window under the finger */
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_sdlrenderer2.h"
 
 #include "achievements.h"
+#include "android_host.h"
 #include "controls.h"
 #include "host_sdl.h"
 #include "launcher.h"
@@ -73,6 +76,12 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#endif
+
+#ifdef __ANDROID__
+#define BR_SYSTEM "Android"
+#else
+#define BR_SYSTEM "PC"
 #endif
 
 namespace {
@@ -422,6 +431,17 @@ const char *group_of(int i)
     return s ? s->group : "Other";
 }
 
+/* Android has no librashader build, so shader_preset would do nothing there */
+bool here(int i)
+{
+#ifdef __ANDROID__
+    return strcmp(options_name(i), "shader_preset") != 0;
+#else
+    (void)i;
+    return true;
+#endif
+}
+
 void options_page(State &S, float h)
 {
     ImGui::BeginChild("opts", ImVec2(0, h - px(96)));
@@ -437,7 +457,7 @@ void options_page(State &S, float h)
                                       : !strcmp(g, "Sound")   ? "Only how it sounds, never the game.   * = changed from the cartridge."
                                                               : "These change the game.   * = changed from the cartridge.");
         for (int i : display_order())
-            if (!strcmp(group_of(i), g)) option_row(S, i);
+            if (!strcmp(group_of(i), g) && here(i)) option_row(S, i);
     }
     ImGui::EndChild();
     ImGui::BeginChild("help", ImVec2(0, px(84)), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
@@ -460,12 +480,20 @@ void play_page(State &S)
 {
     ImGui::SeparatorText("Your game");
     ImGui::SetNextItemWidth(-px(150));
+#ifdef __ANDROID__
+    /* nobody types a path on a phone: the field only shows it, and the picker answers in a later frame
+       (launcher_run's loop), because this app is paused while the system's picker is on screen */
+    ImGui::InputText("##rom", S.rom, sizeof S.rom, ImGuiInputTextFlags_ReadOnly);
+    ImGui::SameLine();
+    if (ImGui::Button("Browse...", ImVec2(-1, 0))) android_pick_rom_start();
+#else
     if (ImGui::InputText("##rom", S.rom, sizeof S.rom)) check_rom(S);
     ImGui::SameLine();
     if (ImGui::Button("Browse...", ImVec2(-1, 0))) {
         char path[4096];
         if (host_pick_rom(path, sizeof path)) { snprintf(S.rom, sizeof S.rom, "%s", path); check_rom(S); }
     }
+#endif
     if (S.rom_why.empty()) ImGui::TextColored(C_OK, "Verified: The Adventures of Batman and Robin, USA cartridge");
     else {
         ImGui::PushStyleColor(ImGuiCol_Text, C_BAD);
@@ -1043,9 +1071,13 @@ void footer(State &S)
     }
     ImGui::Separator();
     ImGui::AlignTextToFramePadding();
+#ifdef __ANDROID__
+    ImGui::TextColored(C_DIM, "Back, twice, leaves the game.");   /* the launcher always shows (runner.cpp) */
+#else
     ImGui::Checkbox("Show this launcher when the game starts", &S.show);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Off: the game starts straight away with these settings. Start it with --launcher to see this again.");
+#endif
     bool code = S.tab == TAB_ONLINE && S.connection == CONN_CODE;
     const char *label = S.tab != TAB_ONLINE ? "PLAY" : S.mode == 0 ? (code ? "GET A CODE" : "HOST GAME") : "JOIN GAME";
     float bw = px(190);
@@ -1150,6 +1182,31 @@ void achievements_page(State &S)
     ImGui::PopTextWrapPos();
 }
 
+/* Dear ImGui scrolls by wheel or scrollbar; a finger expects to drag the page itself. SDL gives touches
+   as a mouse too (SDL_TOUCH_MOUSEID), so a drag is a held "mouse" moving mostly up or down: the page under it
+   moves, and whatever the finger landed on is let go, so the end of a drag presses nothing. */
+void drag_scroll(void)
+{
+    static bool scrolling;
+    static ImGuiWindow *page;
+    ImGuiIO &io = ImGui::GetIO();
+    ImGuiContext &g = *ImGui::GetCurrentContext();
+    if (io.MouseSource != ImGuiMouseSource_TouchScreen) return;
+    if (!io.MouseDown[0]) { scrolling = false; page = nullptr; return; }
+    if (io.MouseClicked[0]) {
+        scrolling = false;
+        page = g.HoveredWindow;
+        while (page && page->ScrollMax.y <= 0 && page->ParentWindow && (page->Flags & ImGuiWindowFlags_ChildWindow)) page = page->ParentWindow;
+        if (page && page->ScrollMax.y <= 0) page = nullptr;
+        return;
+    }
+    ImVec2 moved = ImGui::GetMouseDragDelta(0, px(8));
+    if (!scrolling && page && fabsf(moved.y) > px(8) && fabsf(moved.y) > 1.5f * fabsf(moved.x)) scrolling = true;
+    if (!scrolling || !page) return;
+    ImGui::ClearActiveID();
+    ImGui::SetScrollY(page, page->Scroll.y - io.MouseDelta.y);
+}
+
 void frame(State &S)
 {
     ImGuiViewport *vp = ImGui::GetMainViewport();
@@ -1165,11 +1222,16 @@ void frame(State &S)
     /* the package's version (build.txt, `dkit genesis recomp package --version`); none in a dev build. Not
        CMake's PROJECT_VERSION: v1.0-v1.3 said "for PC 0.1.0" */
     const std::string ver = program_version();
-    ImGui::TextColored(C_DIM, "for PC%s%s", ver.empty() ? "" : "  v", ver.c_str());
+    ImGui::TextColored(C_DIM, "for " BR_SYSTEM "%s%s", ver.empty() ? "" : "  v", ver.c_str());
     float body_h = ImGui::GetWindowHeight() - ImGui::GetCursorPosY() - px(110) - (footer_error(S) ? px(30) : 0);
     if (ImGui::BeginTabBar("tabs")) {
         static const char *const names[] = {"Play", "Options", "Controls", "Online", "Achievements"};
-        for (int t = 0; t < 5; t++) {
+#ifdef __ANDROID__
+        const int tabs = 4;   /* no Achievements: their requests need libcurl, which Android doesn't have (http.cpp) */
+#else
+        const int tabs = 5;
+#endif
+        for (int t = 0; t < tabs; t++) {
             ImGuiTabItemFlags fl = S.want_tab == t ? ImGuiTabItemFlags_SetSelected : 0;
             if (ImGui::BeginTabItem(names[t], nullptr, fl)) {
                 if (S.tab != t) S.cap = false;
@@ -1505,6 +1567,12 @@ bool launcher_run(const std::string &rom, LaunchPlan *plan)
     }
     SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1");
     float ddpi = 0;
+#ifdef __ANDROID__
+    /* as large as the pages allow, for fingers: they are laid out for at least 900 x 560 */
+    SDL_DisplayMode phone = {};
+    if (SDL_GetDesktopDisplayMode(0, &phone) == 0)
+        g_s = std::min((float)std::max(phone.w, phone.h) / 900.0f, (float)std::min(phone.w, phone.h) / 560.0f);
+#endif
 #ifdef _WIN32
     if (prev_ctx && SDL_GetDisplayDPI(0, &ddpi, nullptr, nullptr) == 0 && ddpi > 0) g_s = ddpi / 96.0f;
 #endif
@@ -1515,6 +1583,10 @@ bool launcher_run(const std::string &rom, LaunchPlan *plan)
     LABEL_W = px(300);
     FIELD_W = px(360);
     int w = (int)px(1100), h = (int)px(760);
+    if (const char *t = getenv("BR_LAUNCHER_SIZE")) {   /* testing: W,H (a phone's screen, with BR_LAUNCHER_SCALE) */
+        int tw, th;
+        if (sscanf(t, "%d,%d", &tw, &th) == 2 && tw > 0 && th > 0) w = tw, h = th;
+    }
     SDL_Rect usable;
     /* a small screen: what fits (not under a test script: its shots are the same on every machine) */
     if (script.empty() && SDL_GetDisplayUsableBounds(0, &usable) == 0 && usable.w > 0 && usable.h > 0) {
@@ -1531,6 +1603,9 @@ bool launcher_run(const std::string &rom, LaunchPlan *plan)
         options_detect_display(dm.w, dm.h, dm.refresh_rate, true);
     }
     Uint32 wf = SDL_WINDOW_RESIZABLE | (script.empty() ? 0 : SDL_WINDOW_HIDDEN);
+#ifdef __ANDROID__
+    wf |= SDL_WINDOW_FULLSCREEN_DESKTOP;   /* hides the status and navigation bars */
+#endif
     SDL_Window *win = SDL_CreateWindow("The Adventures of Batman and Robin", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, wf);
     SDL_Renderer *r = win ? SDL_CreateRenderer(win, -1, script.empty() ? SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC
                                                                     : SDL_RENDERER_SOFTWARE) : nullptr;
@@ -1575,8 +1650,18 @@ bool launcher_run(const std::string &rom, LaunchPlan *plan)
             controls_event(e);   /* controllers plugged in and out */
             if (e.type == SDL_QUIT || (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE)) S.press = PRESS_QUIT;
             if (capture_event(S, e)) continue;   /* a Controls box waiting for its key or button */
+#ifdef __ANDROID__
+            if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.scancode == SDL_SCANCODE_AC_BACK) { S.press = PRESS_QUIT; continue; }
+#endif
             ImGui_ImplSDL2_ProcessEvent(&e);
         }
+#ifdef __ANDROID__
+        std::string picked, why;   /* the system's file picker answered (android_host.h) */
+        if (android_pick_rom_poll(&picked, &why)) {
+            if (!picked.empty()) { snprintf(S.rom, sizeof S.rom, "%s", picked.c_str()); check_rom(S); }
+            if (!why.empty()) S.error = why;
+        }
+#endif
         if (S.cap && SDL_GetTicks() - S.cap_t0 > 10000) { S.cap = false; S.ctl_note = "Nothing pressed in 10 s: the box is as it was."; }
         /* no controller navigation while a box waits, nor after a controller input went into one until
            everything is let go (else the button just bound would also press the launcher's) */
@@ -1615,6 +1700,7 @@ bool launcher_run(const std::string &rom, LaunchPlan *plan)
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
+        drag_scroll();
         frame(S);
         ImGui::Render();
         SDL_SetRenderDrawColor(r, (Uint8)(K_WIN >> 16), (Uint8)(K_WIN >> 8), (Uint8)K_WIN, 255);

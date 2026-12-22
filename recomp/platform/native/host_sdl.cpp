@@ -36,6 +36,9 @@
 #include <vector>
 #include <algorithm>
 #include <time.h>
+#ifdef __ANDROID__
+#include <thread>
+#endif
 
 extern "C" {
 #include "audio.h"
@@ -49,6 +52,7 @@ extern "C" {
 #include "osd_font.h"
 #include "shader.h"
 #include "sound2.h"
+#include "touch.h"
 #include "rewind.h"
 
 #ifdef _WIN32
@@ -142,6 +146,19 @@ int host_messages_printed(void)
     return 0;
 }
 
+/* a message box. On Android it is Java's, and a stop inside the game reaches here on the game fiber's own
+   stack, which Java refuses to run on: a thread of its own has an ordinary one */
+static int show_box(Uint32 flags, const char *text)
+{
+#ifdef __ANDROID__
+    int rc = -1;
+    std::thread([&] { rc = SDL_ShowSimpleMessageBox(flags, BR_TITLE, text, nullptr); }).join();
+    return rc;
+#else
+    return SDL_ShowSimpleMessageBox(flags, BR_TITLE, text, nullptr);
+#endif
+}
+
 void host_message(const char *text)
 {
     if (host_messages_printed()) {
@@ -149,7 +166,7 @@ void host_message(const char *text)
         fflush(stderr);
         return;
     }
-    if (SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, BR_TITLE, text, nullptr) != 0)
+    if (show_box(SDL_MESSAGEBOX_INFORMATION, text) != 0)
         fprintf(stderr, "[native] %s\n", text);
 }
 
@@ -160,7 +177,7 @@ void host_message_error(const char *text)
         fflush(stderr);
         return;
     }
-    if (SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, BR_TITLE, text, nullptr) != 0)
+    if (show_box(SDL_MESSAGEBOX_ERROR, text) != 0)
         fprintf(stderr, "[native] %s\n", text);
 }
 
@@ -181,6 +198,9 @@ static bool pick_file(char *path, size_t cap, const char *filter, const char *gl
     o.lpstrTitle = title;
     o.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     return GetOpenFileNameA(&o) != 0;
+#elif defined(__ANDROID__)
+    (void)path; (void)cap; (void)filter; (void)glob; (void)title; (void)title_unix;
+    return false;   /* Android's picker answers later: the launcher asks android_host.h instead */
 #else
     (void)filter;
     (void)title;
@@ -320,14 +340,18 @@ int host_open(const char *title)
     if (const char *t = getenv("BR_DISPLAY_TEST"))   /* testing: W,H,HZ in place of the display's */
         if (sscanf(t, "%d,%d,%d", &dm.w, &dm.h, &dm.refresh_rate) != 3) dm = SDL_DisplayMode{};
     options_detect_display(dm.w, dm.h, dm.refresh_rate, true);
-    s_win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 320 * 3, 224 * 3,
-                             SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+    Uint32 wf = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+#ifdef __ANDROID__
+    wf |= SDL_WINDOW_FULLSCREEN_DESKTOP;   /* hides the status and navigation bars */
+#endif
+    s_win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 320 * 3, 224 * 3, wf);
     if (!s_win) { fprintf(stderr, "[native] SDL window: %s\n", SDL_GetError()); return 0; }
     int tw, th;   /* testing: BR_WINDOW_SIZE=W,H the window's size in place of 3x (R32's check) */
     if (const char *t = getenv("BR_WINDOW_SIZE"))
         if (sscanf(t, "%d,%d", &tw, &th) == 2 && tw > 0 && th > 0) SDL_SetWindowSize(s_win, tw, th);
     if (!make_renderer()) return 0;
     controls_devices_init();   /* settings.ini's [playerN], then every controller plugged in */
+    touch_init();              /* the on-screen controls, on a touchscreen */
     audio_mixer_init();
     s_audio = audio_init((int)GENESIS_PSG_SAMPLE_RATE_NTSC) == 0;
     if (s_audio) audio_set_playback_enabled(1);
@@ -442,6 +466,20 @@ void host_level_skip(uint16_t *pad1)   /* runner.cpp: this frame's press of the 
     exit(0);
 }
 
+#ifdef __ANDROID__
+/* Back is easy to brush by accident in the middle of a fight: it takes two presses to leave */
+static bool back_pressed_twice(const SDL_Event &e)
+{
+    static uint64_t until;
+    if (e.type != SDL_KEYDOWN || e.key.repeat || e.key.keysym.scancode != SDL_SCANCODE_AC_BACK) return false;
+    uint64_t now = SDL_GetTicks64();
+    if (now < until) return true;
+    until = now + 2000;
+    host_osd("PRESS BACK AGAIN TO QUIT");
+    return false;
+}
+#endif
+
 void host_input(uint16_t pads[2])
 {
     hotkey_test();
@@ -450,6 +488,10 @@ void host_input(uint16_t pads[2])
     while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT || (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE))
             host_quit();
+#ifdef __ANDROID__
+        if (back_pressed_twice(e)) host_quit();
+#endif
+        touch_event(e);
         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) {
             Uint32 f = SDL_GetWindowFlags(s_win);
             bool full = !(f & SDL_WINDOW_FULLSCREEN_DESKTOP);
@@ -485,9 +527,14 @@ void host_input(uint16_t pads[2])
         level_skip_event(e);   /* testing only (BR_LEVEL_SKIP) */
         pad_event(e);
     }
-    pads[0] = controls_mask(0);
+    pads[0] = controls_mask(0) | touch_mask();   /* the on-screen controls are player 1's */
     pads[1] = controls_mask(1);
-    if (rewind_on()) rewind_key_held(controls_rewind_held());
+    bool save = touch_take_save(), load = touch_take_load();   /* taken even when off, so none waits */
+    if (rewind_on()) {
+        if (save) rewind_key_save();
+        if (load) rewind_key_load();
+        rewind_key_held(controls_rewind_held() || touch_rewind_held());
+    }
 }
 
 /* BR_PAD_SELFTEST=1: the slots with SDL's virtual game controllers, headless (no window, no ROM).
@@ -1077,6 +1124,7 @@ static void draw(const uint32_t *fb, int stride, int w, int h)
             SDL_RenderCopy(s_ren, s_tex, &src, &dst);
         }
     }
+    touch_draw(s_ren, ww, wh);
     bool last = backbuffer_shot(shown, shown_stride, w, h, ww, wh);
     SDL_RenderPresent(s_ren);
     if (last) host_quit();
@@ -1126,6 +1174,9 @@ void host_wait_screen(const char *const *lines, int n)
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT || (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE)) quit = true;
+#ifdef __ANDROID__
+        if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_AC_BACK) quit = true;
+#endif
         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) {
             Uint32 f = SDL_GetWindowFlags(s_win);
             SDL_SetWindowFullscreen(s_win, (f & SDL_WINDOW_FULLSCREEN_DESKTOP) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);

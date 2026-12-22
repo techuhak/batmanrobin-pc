@@ -1,0 +1,16 @@
+// Where Gradle (the Android build tool) finds its plugins and libraries, and which modules to build.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'batmanrobin-android'
+include ':app'

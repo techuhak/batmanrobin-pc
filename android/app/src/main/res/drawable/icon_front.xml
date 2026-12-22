@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a plain game controller, over the icon's background color -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#F2C230" android:pathData="M36,36h36a18,18 0,0 1,0 36h-36a18,18 0,0 1,0 -36z" />
+    <path android:fillColor="#1D2433" android:pathData="M33,46h6v5h5v6h-5v5h-6v-5h-5v-6h5z" />
+    <path android:fillColor="#1D2433" android:pathData="M59,57a4,4 0,1 1,8 0a4,4 0,1 1,-8 0z" />
+    <path android:fillColor="#1D2433" android:pathData="M69,51a4,4 0,1 1,8 0a4,4 0,1 1,-8 0z" />
+</vector>

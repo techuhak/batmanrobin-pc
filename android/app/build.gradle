@@ -1,0 +1,60 @@
+plugins {
+    id 'com.android.application'
+}
+
+// SDL2 has a Java half (the activity, the audio, the controllers) and a C half. Both come from here.
+def sdlJava = file('../SDL/android-project/app/src/main/java')
+if (!sdlJava.exists()) {
+    throw new GradleException('SDL2 is missing. Run android/get-sdl.sh first (android/README.md).')
+}
+
+android {
+    namespace 'io.github.batmanrobinpc'
+    compileSdk 34
+    ndkVersion '27.2.12479018'
+
+    defaultConfig {
+        applicationId 'io.github.batmanrobinpc'
+        minSdk 26          // Android 8.0: the first with the shared memory the game's RAM needs (arena.cpp)
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+
+        externalNativeBuild {
+            cmake {
+                targets 'batmanrobin_native'
+                // Optimized even in the "debug" app: an unoptimized build may not keep up with 60 frames a second.
+                // Flexible page sizes: newer phones use 16 KB memory pages.
+                arguments '-DCMAKE_BUILD_TYPE=RelWithDebInfo',
+                          '-DANDROID_STL=c++_static',
+                          '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON',
+                          '-DBR_NETPLAY_ICE=OFF',
+                          '-DBR_LIBRASHADER=OFF'
+            }
+        }
+        ndk {
+            // Phones and tablets, then the emulator on a PC. The game's fibers are made for 64-bit only.
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path '../../recomp/CMakeLists.txt'   // the same build file the PC version uses
+            version '3.22.1'
+        }
+    }
+
+    sourceSets {
+        main.java.srcDirs += sdlJava
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+    }
+}

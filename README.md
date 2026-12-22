@@ -63,6 +63,8 @@ On Linux, leave out `-G ... -A x64` and `--config Release`, add `-DCMAKE_BUILD_T
 and run `recomp/build/batmanrobin_native`. The port reads the game's graphics, sound and levels
 from your dump each time it starts.
 
+**Android:** the same port as an app, with on-screen controls: [android/README.md](android/README.md).
+
 **Starting without a command line:** run the program on its own and it finds your dump (the one
 chosen last, or a dump beside the program; it asks with a file dialog otherwise) and opens a
 launcher: the ROM, every option and the controls, then PLAY. Any common dump format works (.md,

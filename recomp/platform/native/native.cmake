@@ -77,7 +77,18 @@ endif()
 
 function(native_runner TARGET)
     cmake_parse_arguments(NR "" "" "SOURCES;DEFS" ${ARGN})
-    add_executable(${TARGET} ${NR_SOURCES}
+    if(ANDROID)
+        # an app has no program file: SDL's Java activity loads the game as a library, libmain.so
+        add_library(${TARGET} SHARED)
+        set_target_properties(${TARGET} PROPERTIES OUTPUT_NAME main)
+        target_sources(${TARGET} PRIVATE "${NATIVE_DIR}/android_host.cpp")
+        # SDL calls SDL_main (android_host.cpp), which runs runner.cpp's main under this name
+        set_source_files_properties("${NATIVE_DIR}/runner.cpp" PROPERTIES COMPILE_DEFINITIONS "main=br_main")
+        target_link_libraries(${TARGET} PRIVATE android log)   # shared memory (arena.cpp), the log
+    else()
+        add_executable(${TARGET})
+    endif()
+    target_sources(${TARGET} PRIVATE ${NR_SOURCES}
         "${NATIVE_DIR}/machine.cpp"
         "${NATIVE_DIR}/sound2.cpp"
         "${NATIVE_DIR}/runner.cpp"
@@ -92,6 +103,7 @@ function(native_runner TARGET)
         "${NATIVE_DIR}/input_script.cpp"
         "${NATIVE_DIR}/host_sdl.cpp"
         "${NATIVE_DIR}/shader.cpp"
+        "${NATIVE_DIR}/touch.cpp"
         "${NATIVE_DIR}/controls.cpp"
         "${NATIVE_DIR}/launcher.cpp"
         # the launcher's UI: Dear ImGui (vendored, MIT) on SDL2's renderer
@@ -171,6 +183,9 @@ endfunction()
 option(BR_LIBRASHADER "librashader beside the program, for shader_preset" ON)
 set(BR_LS_VER "0.12.0")
 function(native_librashader TARGET)
+    if(ANDROID)
+        return()   # no librashader for Android: the picture is plain, and the launcher leaves the option out
+    endif()
     if(UNIX AND NOT APPLE)
         target_link_libraries(${TARGET} PRIVATE ${CMAKE_DL_LIBS})   # dlopen (librashader_ld.h)
         set_target_properties(${TARGET} PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
