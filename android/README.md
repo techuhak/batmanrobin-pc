@@ -3,7 +3,7 @@
 The same game code as the PC version, as an app for Android 8.0 and newer (64-bit phones, tablets and TV
 boxes). You need your own dump of the USA cartridge, as on PC: none is in the app.
 
-**Status: first version, not yet tried on a real device.** See "What has been checked" below.
+**Status: first version. It starts on a virtual phone, but has not been tried on a real device.** See "What has been checked" below.
 
 ## Get the app without installing any tools
 
@@ -66,8 +66,9 @@ the compiler skips on Windows and Linux.
 
 On a PC, without a phone: the port's C and C++ compiles for 64-bit ARM Android with Android's own C headers and
 uses only functions Android 8 has; the Java class and the app's resources compile; the on-screen controls pass
-their self-test (`BR_TOUCH_SELFTEST=1`); the Linux version still builds and passes its self-tests. The game
-itself has not been played in this version, and the APK build has not been run yet.
+their self-test (`BR_TOUCH_SELFTEST=1`); the Linux version still builds and passes its self-tests. GitHub
+builds the app and starts it on a virtual Android 14 phone after each change (`android/start-test.sh`): the launcher
+opens, survives leaving and coming back, and opens the file picker. The game itself has not been played in this version.
 
 ## License
 
